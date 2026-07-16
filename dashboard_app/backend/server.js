@@ -826,8 +826,8 @@ async function getRelevantRows(question) {
     query += ` AND (${conditions.join(' OR ')})`;
   }
 
-  const isAscending = /lowest|minimum|smallest|least/i.test(normalizedQuestion);
-  const isDescending = /highest|maximum|largest|top|most|peak/i.test(normalizedQuestion);
+  const isAscending = /lowest|minimum|min\\b|smallest|least/i.test(normalizedQuestion);
+  const isDescending = /highest|maximum|max\\b|largest|top|most|peak/i.test(normalizedQuestion);
 
   if (isAscending) {
     query += ` ORDER BY f.quantity ASC`;
@@ -1181,23 +1181,26 @@ app.post('/api/chat', authenticateToken, async (req, res) => {
     if (isDashboardQuery) {
       console.log('🔄 Dashboard query detected; searching PostgreSQL for relevant rows');
       const relevantRows = await getRelevantRows(message);
+      
+      let contextText = '';
       if (relevantRows.length) {
         console.log(`   Found ${relevantRows.length} relevant PostgreSQL rows for context`);
-        const contextText = relevantRows.map((row, index) => {
+        contextText = relevantRows.map((row, index) => {
           const readableDate = formatReadableDate(row.date);
           return `${index + 1}. Date: ${readableDate} | Movement type: ${row.movementType} | Quantity: ${row.quantity} | Plant: ${row.plantName || 'unknown'} | City: ${row.city || 'unknown'} | Material: ${row.material || 'unknown'}`;
         }).join('\n');
-
-        const systemPrompt = `You are a factual assistant. The conversation messages below are your memory. Treat them as the complete conversation history and use them to answer follow-up questions accurately. Never say you cannot remember previous messages when they are present in the provided history. Keep replies brief, natural, and directly focused on the user's request. Answer ONLY using the PostgreSQL rows provided below. Do not use outside knowledge. If the requested information is not present in the provided rows, reply with the best possible answer based on the data provided.\n\nDatabase rows:\n${contextText}\n\nAnswer in one short sentence.`;
-        const conversationMessages = buildConversationMessages(rawMessages.length ? rawMessages : history, message, systemPrompt);
-
-        console.log('   🤖 Calling Ollama for dashboard answer with SQL context');
-        const responseText = await callGeneralOllama(conversationMessages);
-        console.log('✅ [OLLAMA RESPONSE] Received dashboard answer from Ollama');
-        return res.type('text/plain').send(responseText);
+      } else {
+        console.log('   No relevant PostgreSQL data found for dashboard query; passing empty context to Ollama');
+        contextText = "No relevant database records were found for the requested filters.";
       }
 
-      console.log('🔁 No relevant PostgreSQL data found for dashboard query; falling back to general Ollama knowledge');
+      const systemPrompt = `You are a factual assistant. The conversation messages below are your memory. Treat them as the complete conversation history and use them to answer follow-up questions accurately. Never say you cannot remember previous messages when they are present in the provided history. Keep replies brief, natural, and directly focused on the user's request. Answer ONLY using the PostgreSQL rows provided below. Do not use outside knowledge. If the requested information is not present in the provided rows (e.g. if it says no records were found), reply clearly that you do not have data for that specific request.\n\nDatabase rows:\n${contextText}\n\nAnswer in one short sentence.`;
+      const conversationMessages = buildConversationMessages(rawMessages.length ? rawMessages : history, message, systemPrompt);
+
+      console.log('   🤖 Calling Ollama for dashboard answer with SQL context');
+      const responseText = await callGeneralOllama(conversationMessages);
+      console.log('✅ [OLLAMA RESPONSE] Received dashboard answer from Ollama');
+      return res.type('text/plain').send(responseText);
     }
 
     console.log('🔄 Delegating to Ollama for general knowledge response');

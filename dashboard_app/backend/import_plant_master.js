@@ -1,18 +1,16 @@
 const fs = require("fs");
-const csv = require("csv-parser");
+const xlsx = require("xlsx");
 const { Pool } = require("pg");
 
 const pool = new Pool({
     user: "postgres",
     host: "localhost",
-    database: "power_dashboard",
-    password: "sibtain@2006",
-    port: 5433,
+    database: "Dashboard",
+    password: "Moon@0706",
+    port: 5432,
 });
 
-const plantMasterCsvPath = "/Users/sibtainahmedqureshi/Downloads/Plant Master in SAP.XLSX - Sheet1.csv";
-
-const rows = [];
+const plantMasterFilePath = "./Plant Master in SAP (3).XLSX";
 
 async function run() {
     await pool.query(`
@@ -25,28 +23,28 @@ async function run() {
     
     await pool.query('TRUNCATE TABLE plant_master;');
 
-    fs.createReadStream(plantMasterCsvPath)
-        .pipe(csv())
-        .on("data", (row) => rows.push(row))
-        .on("end", async () => {
-            console.log(`Loaded ${rows.length} plant master rows`);
+    const workbook = xlsx.readFile(plantMasterFilePath);
+    const sheetName = workbook.SheetNames[0];
+    const sheet = workbook.Sheets[sheetName];
+    const rows = xlsx.utils.sheet_to_json(sheet);
 
-            for (const r of rows) {
-                const werks = (r.WERKS || '').trim();
-                const name1 = (r.NAME1 || '').trim();
-                const ort01 = (r.ORT01 || '').trim();
-                
-                if (werks) {
-                    await pool.query(
-                        `INSERT INTO plant_master(werks, name1, ort01) VALUES($1, $2, $3) ON CONFLICT (werks) DO NOTHING;`,
-                        [werks, name1, ort01]
-                    );
-                }
-            }
+    console.log(`Loaded ${rows.length} plant master rows from XLSX`);
 
-            console.log("Plant Master Import Complete!");
-            await pool.end();
-        });
+    for (const r of rows) {
+        const werks = String(r.WERKS || '').trim();
+        const name1 = String(r.NAME1 || '').trim();
+        const ort01 = String(r.ORT01 || '').trim();
+        
+        if (werks) {
+            await pool.query(
+                `INSERT INTO plant_master(werks, name1, ort01) VALUES($1, $2, $3) ON CONFLICT (werks) DO NOTHING;`,
+                [werks, name1, ort01]
+            );
+        }
+    }
+
+    console.log("Plant Master Import Complete!");
+    await pool.end();
 }
 
 run().catch(console.error);
